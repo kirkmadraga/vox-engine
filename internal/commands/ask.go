@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/disgoorg/snowflake/v2"
@@ -95,13 +96,37 @@ const SearchWord = "search"
 // [search requested] may search". Memory keeps the question without it.
 const SearchMark = "[search requested]"
 
-// wantsSearch strips a leading "search" from prompt and reports whether it was there.
+// searchSeparators may follow SearchWord in place of a space ("search: ...");
+// a dash only when a space follows it, since "search-engine" is a word.
+const (
+	searchDashes     = "-–—"
+	searchSeparators = ":," + searchDashes
+)
+
+// wantsSearch strips a leading "search" from prompt and reports whether it was
+// there: the word, in any case, then a space or one of searchSeparators, then
+// the question.
 func wantsSearch(prompt string) (string, bool) {
-	word, rest, _ := strings.Cut(prompt, " ")
-	if !strings.EqualFold(word, SearchWord) || strings.TrimSpace(rest) == "" {
+	n := len(SearchWord)
+	if len(prompt) <= n || !strings.EqualFold(prompt[:n], SearchWord) {
 		return prompt, false
 	}
-	return strings.TrimSpace(rest), true
+	rest := strings.TrimLeftFunc(prompt[n:], unicode.IsSpace)
+	r, size := utf8.DecodeRuneInString(rest)
+	sep := strings.ContainsRune(searchSeparators, r)
+	if sep && strings.ContainsRune(searchDashes, r) {
+		next, _ := utf8.DecodeRuneInString(rest[size:])
+		sep = unicode.IsSpace(next)
+	}
+	if sep {
+		rest = rest[size:] // one separator only: "search: -5 degrees" keeps its "-"
+	} else if len(rest) == len(prompt[n:]) {
+		return prompt, false // "searching", "search?": not the word on its own
+	}
+	if rest = strings.TrimSpace(rest); rest == "" {
+		return prompt, false // nothing to search for
+	}
+	return rest, true
 }
 
 // maxAnswerParts caps an answer's Discord messages, whatever the model does.

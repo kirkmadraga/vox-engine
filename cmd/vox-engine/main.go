@@ -22,7 +22,6 @@ import (
 	"github.com/disgoorg/disgo/gateway"
 	disgovoice "github.com/disgoorg/disgo/voice"
 	"github.com/disgoorg/snowflake/v2"
-	"github.com/gorilla/websocket"
 
 	"github.com/kirkmadraga/vox-engine/internal/access"
 
@@ -73,9 +72,18 @@ func main() {
 	if err := run(ctx, logger, libLogger, *configPath, *envPath); err != nil {
 		logger.Error("fatal", "err", err)
 		stop()
+		var stopped *discordio.GatewayStop
+		if errors.As(err, &stopped) {
+			os.Exit(exitNoRestart)
+		}
 		os.Exit(1)
 	}
 }
+
+// exitNoRestart is the exit status when starting again unchanged would only
+// fail again, or log in to Discord over and over. The systemd unit's
+// RestartPreventExitStatus=78 leaves the bot stopped.
+const exitNoRestart = 78
 
 // loadConfig loads .env (into the environment) and config.yaml, as startup does.
 func loadConfig(configPath, envPath string) (config.Config, error) {
@@ -100,6 +108,9 @@ func intents(cfg config.Config) []gateway.Intents {
 
 // run holds all startup and shutdown logic so it can return errors instead of exiting.
 func run(ctx context.Context, logger, libLogger *slog.Logger, configPath, envPath string) error {
+	// stopBot ends the bot from inside; its cause is what run returns.
+	ctx, stopBot := context.WithCancelCause(ctx)
+	defer stopBot(nil)
 	build := version.Read()
 	logger.Info("starting", "version", build.Name(), "commit", build.Commit, "modified", build.Modified, "go", build.Go)
 	cfg, err := loadConfig(configPath, envPath)
@@ -256,7 +267,9 @@ func run(ctx context.Context, logger, libLogger *slog.Logger, configPath, envPat
 	dave := &discordio.DAVE{}
 	client, err := disgo.New(cfg.Token,
 		bot.WithLogger(libLogger),
-		bot.WithGatewayConfigOpts(gateway.WithIntents(intents(cfg)...)),
+		bot.WithGatewayConfigOpts(gateway.WithIntents(intents(cfg)...),
+			// When disgo gives up reconnecting, stop rather than run disconnected.
+			gateway.WithCloseHandler(discordio.CloseHandler(ctx, stopBot))),
 		// Voice states only: play needs the caller's current channel.
 		bot.WithCacheConfigOpts(cache.WithCaches(cache.FlagVoiceStates)),
 		bot.WithVoiceManagerConfigOpts(disgovoice.WithDaveSessionCreateFunc(dave.CreateFunc())),
@@ -379,6 +392,9 @@ func run(ctx context.Context, logger, libLogger *slog.Logger, configPath, envPat
 		// A question deleted in Discord is dropped from ask's memory too.
 		bot.NewListenerFunc(discordio.MessageDeleteHandler(memory.ForgetMessage)),
 		bot.NewListenerFunc(discordio.BotVoiceLeaveHandler(client.ID, func(guildID snowflake.ID) { q.Disconnected(guildID) })),
+		// A reconnect loop logs in again each time; stop well before Discord
+		// resets the token (about 1,000 logins a day).
+		bot.NewListenerFunc(discordio.ReadyHandler(&discordio.LoginGuard{Max: 10, Window: time.Hour, Now: time.Now}, stopBot)),
 	)
 
 	// Replace the registered slash commands with this build's list, so Discord
@@ -390,9 +406,8 @@ func run(ctx context.Context, logger, libLogger *slog.Logger, configPath, envPat
 	}
 
 	if err := client.OpenGateway(ctx); err != nil {
-		var closeErr *websocket.CloseError
-		if errors.As(err, &closeErr) && closeErr.Code == gateway.CloseEventCodeDisallowedIntent.Code {
-			return errors.New("Discord refused the Message Content intent (discord_message_content: true): turn it on in the Developer Portal > your app > Bot > Privileged Gateway Intents, or set discord_message_content: false")
+		if s, ok := discordio.PermanentClose(err); ok {
+			return s
 		}
 		return fmt.Errorf("connect to discord gateway: %w", err)
 	}
@@ -408,6 +423,9 @@ func run(ctx context.Context, logger, libLogger *slog.Logger, configPath, envPat
 	closeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	client.Close(closeCtx)
+	if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) {
+		return cause // stopped from inside, not by a signal
+	}
 	return nil
 }
 

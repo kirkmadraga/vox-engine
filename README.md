@@ -25,30 +25,45 @@
 
 Use a slash command (`/play`) or mention the bot (`@Bot play`); both work the same.
 
-| Command | What it does | Who |
-|---|---|---|
-| `ping` | Replies "@you pong" | Anyone, in allowed servers |
-| `play <YouTube or Spotify link>` | Adds the track to this server's queue and joins your voice channel (Spotify: single tracks only, for now) | Granted users |
-| `play <search words>` | Lists the top YouTube results | Granted users |
-| `@Bot play` with files attached, `/play` with its `file` option, or `play <link to a file>` | Plays audio or video files (up to 5 at once with `@Bot play`, which also works as a reply to a message with files) | Granted users |
-| `play <number>` | Queues that result from your last search (within 5 minutes) | Granted users |
-| `queue` / `skip` / `stop` | List the queue, skip the current track, clear it and leave | Same as `play` |
-| `test` | Plays a short test tone | Same as `play` |
-| `remindme <when> <what>` | Pings you in this channel at that time, e.g. `in 2h`, `at 18:30`, `on friday`, `every day at 08:00`, `every 2h until 18:00` (`remindme` alone lists the formats). With `ask` and allowance left, the model words it | Granted users (its own grant) |
-| `remindme list` / `cancel <number>` | Your reminders in this server; remove one | Same as `remindme` |
-| `ask <prompt>`, `@Bot <prompt>`, or a reply to one of its answers | Asks a language model (experimental, off by default) | Granted users (its own grant) |
-| `forget` | Clears this channel's `ask` conversation memory | Same as `ask` |
-| `allow` / `deny guild [id]` | Allow or remove a server | Owners |
-| `allow` / `deny @user [command]` | Grant or revoke a command for one person (default `play`) | Owners |
-| `allow` / `deny everyone [command]` | Open a command to everyone in this server, or close it | Owners |
-| `allow` / `deny public [command]` | Open a command to everyone in every server the bot is in, allowed or not, or close it | Owners |
+| Command | What it does |
+|---|---|
+| `ping` | Replies "@you pong" |
+| `play <YouTube or Spotify link>` | Adds the track to this server's queue and joins your voice channel (Spotify: single tracks only, for now) |
+| `play <search words>` | Lists the top YouTube results |
+| `@Bot play` with files attached, `/play` with its `file` option, or `play <link to a file>` | Plays audio or video files (up to 5 at once with `@Bot play`, which also works as a reply to a message with files) |
+| `play <number>` | Queues that result from your last search (within 5 minutes) |
+| `queue` / `skip` / `stop` | List the queue, skip the current track, clear it and leave |
+| `test` | Plays a short test tone |
+| `remindme <when> <what>` | Pings you in this channel at that time, e.g. `in 2h`, `at 18:30`, `on friday`, `every day at 08:00`, `every 2h until 18:00` (`remindme` alone lists the formats). With `ask` and allowance left, the model words it |
+| `remindme list` / `cancel <number>` | Your reminders in this server; remove one |
+| `ask <prompt>`, `@Bot <prompt>`, or a reply to one of its answers | Asks a language model (experimental, off by default) |
+| `forget` | Clears this channel's `ask` conversation memory |
+
+## Grants
 
 Owners (from `config.yaml`) can use everything, everywhere. Everyone else gets a
 command if it's public, or, in an allowed server, if it's open to everyone there
-or granted to them. The bot stays silent to anyone not allowed. Taking
-`remindme` away deletes the reminders that went with it, and so does leaving
-the server or losing sight of the channel (or the channel being deleted):
-those reminders are never sent.
+or granted to them. The bot stays silent to anyone not allowed.
+
+| Grant | Covers |
+|---|---|
+| `play` | `play`, `queue`, `skip`, `stop`, `test` |
+| `remindme` | `remindme`, `remindme list`, `remindme cancel` |
+| `ask` | `ask`, `forget` |
+| None needed | `ping`, for anyone in an allowed server |
+
+Owners manage access with:
+
+| Command | What it does |
+|---|---|
+| `allow` / `deny guild [id]` | Allow or remove a server |
+| `allow` / `deny @user [command]` | Grant or revoke a command for one person (default `play`) |
+| `allow` / `deny everyone [command]` | Open a command to everyone in this server, or close it |
+| `allow` / `deny public [command]` | Open a command to everyone in every server the bot is in, allowed or not, or close it |
+
+Taking `remindme` away deletes the reminders that went with it, and so does
+leaving the server or losing sight of the channel (or the channel being
+deleted): those reminders are never sent.
 
 ## Running it
 
@@ -108,7 +123,10 @@ and Linux builds into `dist/`. `scripts/make-tone.sh` regenerates the test tone.
 
 It writes `cache/` (audio) and `data/bot.db` (access lists, cache index), and
 needs `assets/tone.opus` for `test`. How you keep it running (systemd, a
-scheduled task, a container) is up to you.
+scheduled task, a container) is up to you. Don't restart it automatically
+after exit status 78: that means Discord rejected the token or intents, or the
+bot kept losing its connection, and restarting would only log in again and
+again until Discord resets the token (with systemd: `RestartPreventExitStatus=78`).
 
 ### Optional: Message Content intent
 

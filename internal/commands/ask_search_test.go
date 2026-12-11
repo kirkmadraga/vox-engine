@@ -24,6 +24,24 @@ func TestWantsSearch(t *testing.T) {
 		{"searching for x", "searching for x", false},
 		{"research x", "research x", false},
 		{"what to search", "what to search", false},
+		{"search: is it true?", "is it true?", true},
+		{"SEARCH, is it true?", "is it true?", true},
+		{"search - is it true?", "is it true?", true},
+		{"search — is it true?", "is it true?", true},
+		{"search:is it true?", "is it true?", true},
+		{"search : is it true?", "is it true?", true},
+		{"search\nis it true?", "is it true?", true},
+		{"search: -5 degrees?", "-5 degrees?", true}, // only one separator goes
+		{"search:-5 degrees?", "-5 degrees?", true},
+		{"search -5 degrees?", "-5 degrees?", true}, // a dash needs a space after it
+		{"search-engine tips?", "search-engine tips?", false},
+		{"search-and-rescue jobs", "search-and-rescue jobs", false},
+		{"Search—is it true?", "Search—is it true?", false},
+		{"search:", "search:", false},
+		{"search: ", "search: ", false},
+		{"search?", "search?", false},
+		{"search engines suck", "engines suck", true},
+		{"is it true? search", "is it true? search", false},
 	}
 	for _, c := range cases {
 		if got, asked := wantsSearch(c.in); got != c.want || asked != c.asked {
